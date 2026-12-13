@@ -1,4 +1,4 @@
-📜 Budget-AI Design Authority (DA) v1.1
+📜 Budget-AI Design Authority (DA) v1.2
 1. Mission
 
 Budget-AI helps two humans know, at any given moment, how much money they can safely spend — without punishing missed entries — while providing forgiving and transparent forecasting.
@@ -144,7 +144,7 @@ Execution / Sprint Threads
 
 Draft features and propose changes
 
-Must explicitly reference DA v1.1
+Must explicitly reference DA v1.2
 
 Cannot merge directly
 
@@ -182,7 +182,7 @@ Merged changes documented in changelog.
 
 8. Reference Protocol
 
-All sprint proposals must explicitly cite DA v1.1.
+All sprint proposals must explicitly cite DA v1.2.
 
 No feature may violate Tier 0 without formal DA revision.
 
@@ -220,3 +220,28 @@ Governance Note
 
 The Design Authority governs all architectural and financial logic decisions within Budget-AI.
 When in doubt: Tier 0 protection overrides feature velocity.
+
+11. DA v1.2 amendments (2026-12-12)
+
+#1 SimpleFIN is a second ingestion source
+SimpleFIN is an additional ingestion source; its transactions are stored with source = 'simplefin'.
+CSV Import remains a Tier 0 capability and the fallback when SimpleFIN is unavailable.
+SimpleFIN ingestion follows the same rules as CSV: idempotent ingestion, deduplication enforced, all writes through the service layer.
+
+#2 Scheduling lives outside the app
+Scheduled work (e.g. sync) is triggered by Unraid cron calling POST /jobs/* endpoints.
+❌ No in-process background jobs or schedulers.
+
+#3 Bank balance is authoritative
+Projection starting balance = latest account_balance_snapshots.balance for each in-scope account.
+If an account has no snapshot, fall back to the ledger sum for that account.
+The ledger sum is still computed and kept for drift reporting (bank balance vs ledger).
+
+#4 Sync failures must be loud
+SimpleFIN errors, and data staleness greater than 48 hours, must be surfaced in the Telegram digest.
+A failed or stale sync must never be silent.
+
+#5 Safe-to-Spend scope is explicit
+Only accounts with include_in_safe_to_spend = TRUE contribute starting balance and recurring events to Safe-to-Spend.
+This replaces the v1.1 "Multi-Account Consistency" invariant for Safe-to-Spend only.
+All accounts are still synced, stored and reported.

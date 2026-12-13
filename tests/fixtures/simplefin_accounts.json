@@ -1,0 +1,58 @@
+{
+  "errors": [
+    "Connection to Example Credit Union may need attention"
+  ],
+  "accounts": [
+    {
+      "org": {
+        "domain": "capfed.example",
+        "sfin-url": "https://sfin.example/simplefin",
+        "name": "Capitol Federal"
+      },
+      "id": "ACT-checking-001",
+      "name": "Joint Checking",
+      "currency": "USD",
+      "balance": "2543.21",
+      "available-balance": "2493.21",
+      "balance-date": 1765497600,
+      "transactions": [
+        {
+          "id": "TRN-001",
+          "posted": 1765411200,
+          "amount": "-45.67",
+          "description": "GROCERY STORE #123",
+          "payee": "Grocery Store",
+          "memo": "POS PURCHASE"
+        },
+        {
+          "id": "TRN-002",
+          "posted": 1765324800,
+          "amount": "1500.00",
+          "description": "PAYROLL DEPOSIT"
+        },
+        {
+          "id": "TRN-003",
+          "posted": 0,
+          "amount": "-12.50",
+          "description": "COFFEE SHOP",
+          "payee": "Coffee Shop",
+          "pending": true
+        }
+      ],
+      "holdings": []
+    },
+    {
+      "org": {
+        "domain": "card.example",
+        "sfin-url": "https://sfin.example/simplefin",
+        "name": "Example Card Co"
+      },
+      "id": "ACT-card-002",
+      "name": "Rewards Visa",
+      "currency": "USD",
+      "balance": "-312.40",
+      "balance-date": 1765497600,
+      "transactions": []
+    }
+  ]
+}

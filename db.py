@@ -193,6 +193,81 @@ def _ensure_ai_category_suggestions(conn):
         """)
 
 
+# --- SimpleFIN (DA v1.2 amendments #1, #3, #5) ---
+
+def _migrate_accounts_simplefin_account_id(conn):
+    conn.execute("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS simplefin_account_id VARCHAR")
+
+
+def _migrate_accounts_sync_start_date(conn):
+    conn.execute("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS sync_start_date DATE")
+
+
+def _migrate_accounts_include_in_safe_to_spend(conn):
+    # True one-time migration: account id 1 (Primary Account, CapFed) is flagged
+    # only in the run that adds the column. If the column already exists, do
+    # nothing, so unflagging every account later is never undone by init_db().
+    # Column add + flag run in one explicit transaction so a failed UPDATE
+    # can't leave the column added but the flag never set.
+    exists = conn.execute(
+        """
+        SELECT COUNT(*) FROM duckdb_columns()
+        WHERE table_name = 'accounts' AND column_name = 'include_in_safe_to_spend'
+        """
+    ).fetchone()[0]
+    if exists:
+        return
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        conn.execute(
+            "ALTER TABLE accounts ADD COLUMN include_in_safe_to_spend BOOLEAN DEFAULT FALSE"
+        )
+        updated = conn.execute(
+            "UPDATE accounts SET include_in_safe_to_spend = TRUE WHERE id = 1 RETURNING id"
+        ).fetchall()
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")  # explicit BEGIN above, so a transaction is active
+        raise
+    log_info("Added accounts.include_in_safe_to_spend column.")
+    if updated:
+        log_info("Flagged account id 1 (Primary Account) as include_in_safe_to_spend.")
+    else:
+        log_info("No account flagged include_in_safe_to_spend: account id 1 not found.")
+
+
+def _ensure_account_balance_snapshots(conn):
+    conn.execute("CREATE SEQUENCE IF NOT EXISTS account_balance_snapshots_id_seq;")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS account_balance_snapshots (
+            id BIGINT PRIMARY KEY DEFAULT nextval('account_balance_snapshots_id_seq'),
+            account_id BIGINT NOT NULL,
+            balance DOUBLE NOT NULL,
+            available_balance DOUBLE,
+            balance_date TIMESTAMP NOT NULL,
+            captured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(account_id, balance_date)
+        );
+        """)
+
+
+def _ensure_sync_runs(conn):
+    conn.execute("CREATE SEQUENCE IF NOT EXISTS sync_runs_id_seq;")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sync_runs (
+            id BIGINT PRIMARY KEY DEFAULT nextval('sync_runs_id_seq'),
+            source VARCHAR,
+            started_at TIMESTAMP,
+            finished_at TIMESTAMP,
+            status VARCHAR CHECK(status IN ('success','partial','error')),
+            inserted_count INTEGER,
+            skipped_count INTEGER,
+            collision_count INTEGER,
+            error_messages TEXT
+        );
+        """)
+
+
 # Order matters where noted (e.g. primary account before accounts_id_seq).
 _INIT_STEPS = [
     ("Accounts table", _ensure_accounts),
@@ -208,6 +283,11 @@ _INIT_STEPS = [
     ("recurring_events.allow_consume column", _migrate_recurring_allow_consume),
     ("transactions.recurring_event_id column", _migrate_transactions_recurring_event_id),
     ("AI category suggestions table", _ensure_ai_category_suggestions),
+    ("accounts.simplefin_account_id column", _migrate_accounts_simplefin_account_id),
+    ("accounts.sync_start_date column", _migrate_accounts_sync_start_date),
+    ("accounts.include_in_safe_to_spend column + one-time account 1 flag", _migrate_accounts_include_in_safe_to_spend),
+    ("Account balance snapshots table", _ensure_account_balance_snapshots),
+    ("Sync runs table", _ensure_sync_runs),
 ]
 
 

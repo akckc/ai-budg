@@ -23,7 +23,8 @@ These invariants must hold after every change:
 5. **Forecast engine is read-only and deterministic** — given identical ledger state, recurring
    templates, and `as_of_date`, output must be reproducible. No side effects.
 6. **Budgets are advisory only** — the budget layer must never override cash-flow calculations.
-7. **Multi-account is first-class** — all balance/forecast calculations must span all active accounts.
+7. **Multi-account is first-class** — Balance/forecast calculations span all active accounts, EXCEPT
+   Safe-to-Spend, which is scoped to accounts with include_in_safe_to_spend = TRUE (DA v1.2 #5).
 8. **Reconciliation augments, never destroys** — reconciled transactions update manual entries;
    they never silently delete or overwrite them.
 9. **Always use Jinja2 templates in `templates/`** — never inline HTML strings in route files.

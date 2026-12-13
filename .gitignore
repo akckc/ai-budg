@@ -75,3 +75,4 @@ db_setup.log
 
 # Ignore local secrets
 secrets.yaml
+.venv/
