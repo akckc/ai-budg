@@ -32,7 +32,7 @@ def insert_transaction(conn, date, description, amount,
             account_id = account_row[0]
         else:
             conn.execute(
-                "INSERT INTO accounts (account_name) VALUES (?)", (account_name,)
+                "INSERT INTO accounts (id, account_name) VALUES (nextval('accounts_id_seq'), ?)", (account_name,)
             )
             account_id = conn.execute(
                 "SELECT id FROM accounts WHERE account_name = ?", (account_name,)

@@ -26,7 +26,7 @@ def get_or_create_account(account_name: str):
 
         # not found; create and fetch
         conn.execute(
-            "INSERT INTO accounts (account_name) VALUES (?)",
+            "INSERT INTO accounts (id, account_name) VALUES (nextval('accounts_id_seq'), ?)",
             (account_name,)
         )
         row = conn.execute(

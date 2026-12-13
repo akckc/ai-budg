@@ -114,10 +114,17 @@ Sprint proposals use `.github/pull_request_template.md`.
   was removed in a Starlette upgrade. Affects `routes/dashboard.py`, `routes/transactions.py`,
   `routes/reconciliation.py` (already fixed). Any new template route must use the new signature.
 
-- **DuckDB `ALTER TABLE` in migrations**: If an `ALTER TABLE` fails (e.g. column already exists),
-  DuckDB leaves the connection in an aborted transaction state. Always call `conn.rollback()` in the
-  `except` block — bare `pass` silently poisons all subsequent statements on that connection.
-  See `db.py` migration blocks for the correct pattern.
+- **DuckDB migrations in `init_db()`**: Each schema/migration step is its own function in
+  `db.py`, registered in `_INIT_STEPS` and run by `_run_step()`, which logs a failure and
+  continues to the next step. Every step must be idempotent: use `CREATE ... IF NOT EXISTS` and
+  `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. Do **not** call `conn.rollback()` after a failed
+  statement — connections are autocommit, so with no explicit `BEGIN` there is no transaction and
+  `rollback()` raises "cannot rollback - no transaction is active". Order in `_INIT_STEPS` matters
+  where noted (e.g. the default primary account must be seeded before `accounts_id_seq` is created).
+
+- **`accounts.id` has no default**: every `INSERT INTO accounts` must supply
+  `nextval('accounts_id_seq')` (the seeded "Primary Account" row is the only fixed id, `1`).
+  `accounts_id_seq` is created in `init_db()` starting at `MAX(id)+1`.
 
 - **DuckDB single-writer + dashboard route**: DuckDB allows only one writer connection at a time.
   The dashboard route must close its `conn` before calling `calculate_two_week_projection()`, which

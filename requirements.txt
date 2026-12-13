@@ -2,6 +2,6 @@ fastapi
 uvicorn
 requests
 python-multipart
-duckdb
+duckdb==1.5.5
 Jinja2
 python-telegram-bot==20.7

@@ -32,11 +32,23 @@ def get_db():
 # -----------------------------
 # Initialize database schema
 # -----------------------------
-def init_db():
-    conn = get_db()
+def _run_step(conn, label, fn):
+    """Run one init/migration step; log and continue on failure.
+
+    DuckDB connections are in autocommit mode, so a failed statement does not
+    leave an open transaction behind; there is nothing to roll back.
+    """
     try:
-        # Accounts table
-        conn.execute("""
+        fn(conn)
+        log_info(f"{label} ensured.")
+        return True
+    except Exception as e:
+        log_error(f"init_db step failed [{label}]: {e}")
+        return False
+
+
+def _ensure_accounts(conn):
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS accounts (
             id INTEGER PRIMARY KEY,
             account_name VARCHAR NOT NULL UNIQUE,
@@ -46,12 +58,11 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """)
-        log_info("Accounts table ensured.")
 
-        # Transactions table
-        conn.execute("CREATE SEQUENCE IF NOT EXISTS transactions_id_seq;")
 
-        conn.execute("""
+def _ensure_transactions(conn):
+    conn.execute("CREATE SEQUENCE IF NOT EXISTS transactions_id_seq;")
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS transactions (
             id BIGINT PRIMARY KEY DEFAULT nextval('transactions_id_seq'),
             account_id BIGINT NOT NULL,
@@ -70,21 +81,19 @@ def init_db():
             UNIQUE(account_id, date, description, amount)
         );
         """)
-        
-        log_info("Transactions table ensured.")
-        
-        # Backfill existing transactions with default reconciliation values
-        conn.execute("""
+
+
+def _backfill_reconciliation_defaults(conn):
+    conn.execute("""
         UPDATE transactions 
         SET source = 'manual', reconciliation_status = 'matched' 
         WHERE source IS NULL OR reconciliation_status IS NULL;
         """)
-        log_info("Transactions backfilled with reconciliation defaults.")
 
-        # Category rules table
-        conn.execute("CREATE SEQUENCE IF NOT EXISTS category_rules_id_seq;")
 
-        conn.execute("""
+def _ensure_category_rules(conn):
+    conn.execute("CREATE SEQUENCE IF NOT EXISTS category_rules_id_seq;")
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS category_rules (
             id INTEGER PRIMARY KEY DEFAULT nextval('category_rules_id_seq'),
             pattern VARCHAR NOT NULL,
@@ -93,21 +102,21 @@ def init_db():
             max_amount DOUBLE
         );
         """)
-        log_info("Category rules table ensured.")
 
-        # Category budgets table
-        conn.execute("""
+
+def _ensure_category_budgets(conn):
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS category_budgets (
             category_name TEXT PRIMARY KEY,
             monthly_budget REAL,
             active BOOLEAN NOT NULL DEFAULT TRUE
         );
         """)
-        log_info("Category budgets table ensured.")
 
-        # Ingestion run tracking
-        conn.execute("CREATE SEQUENCE IF NOT EXISTS ingestion_runs_id_seq;")
-        conn.execute("""
+
+def _ensure_ingestion_runs(conn):
+    conn.execute("CREATE SEQUENCE IF NOT EXISTS ingestion_runs_id_seq;")
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS ingestion_runs (
             id BIGINT PRIMARY KEY DEFAULT nextval('ingestion_runs_id_seq'),
             filename VARCHAR NOT NULL,
@@ -116,25 +125,37 @@ def init_db():
             timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """)
-        log_info("Ingestion runs table ensured.")
 
-        # Indexes
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category);")
-        log_info("Indexes created/ensured.")
 
-        # Default Primary Account
-        conn.execute("""
+def _ensure_indexes(conn):
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date);")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category);")
+
+
+def _ensure_primary_account(conn):
+    conn.execute("""
         INSERT INTO accounts (id, account_name, institution, account_type)
         SELECT 1, 'Primary Account', 'Unknown', 'checking'
         WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE id = 1);
         """)
-        log_info("Default primary account ensured.")
 
-        #Recurring transactions table
-        conn.execute("CREATE SEQUENCE IF NOT EXISTS recurring_events_id_seq;")
 
-        conn.execute("""
+def _ensure_accounts_id_seq(conn):
+    # accounts.id has no default. Must run after _ensure_primary_account so a
+    # fresh DB starts at 2; existing DBs start past MAX(id).
+    # CREATE SEQUENCE needs a literal START, so compute it in Python.
+    seq_exists = conn.execute(
+        "SELECT COUNT(*) FROM duckdb_sequences() WHERE sequence_name = 'accounts_id_seq'"
+    ).fetchone()[0]
+    if not seq_exists:
+        start = conn.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM accounts").fetchone()[0]
+        conn.execute(f"CREATE SEQUENCE accounts_id_seq START {int(start)}")
+        log_info(f"Created accounts_id_seq starting at {int(start)}.")
+
+
+def _ensure_recurring_events(conn):
+    conn.execute("CREATE SEQUENCE IF NOT EXISTS recurring_events_id_seq;")
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS recurring_events (
         id BIGINT PRIMARY KEY,
         account_id BIGINT NOT NULL,
@@ -151,24 +172,18 @@ def init_db():
         active BOOLEAN DEFAULT TRUE
         );
         """)
-        log_info("Recurring transactions table ensured.")
 
-        # Migration: add allow_consume to recurring_events
-        try:
-            conn.execute("ALTER TABLE recurring_events ADD COLUMN allow_consume BOOLEAN DEFAULT TRUE")
-            log_info("Added allow_consume column to recurring_events.")
-        except Exception:
-            conn.rollback()  # reset aborted transaction so subsequent statements can run
 
-        # Migration: add recurring_event_id to transactions
-        try:
-            conn.execute("ALTER TABLE transactions ADD COLUMN recurring_event_id BIGINT")
-            log_info("Added recurring_event_id column to transactions.")
-        except Exception:
-            conn.rollback()  # reset aborted transaction so subsequent statements can run
+def _migrate_recurring_allow_consume(conn):
+    conn.execute("ALTER TABLE recurring_events ADD COLUMN IF NOT EXISTS allow_consume BOOLEAN DEFAULT TRUE")
 
-        # AI category suggestions cache table
-        conn.execute("""
+
+def _migrate_transactions_recurring_event_id(conn):
+    conn.execute("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS recurring_event_id BIGINT")
+
+
+def _ensure_ai_category_suggestions(conn):
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS ai_category_suggestions (
             merchant_normalized TEXT PRIMARY KEY,
             suggested_category TEXT NOT NULL,
@@ -176,10 +191,34 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """)
-        log_info("AI category suggestions table ensured.")
-    
-    except Exception as e:
-            log_error(f"Error initializing DB: {e}")
+
+
+# Order matters where noted (e.g. primary account before accounts_id_seq).
+_INIT_STEPS = [
+    ("Accounts table", _ensure_accounts),
+    ("Transactions table", _ensure_transactions),
+    ("Reconciliation defaults backfill", _backfill_reconciliation_defaults),
+    ("Category rules table", _ensure_category_rules),
+    ("Category budgets table", _ensure_category_budgets),
+    ("Ingestion runs table", _ensure_ingestion_runs),
+    ("Indexes", _ensure_indexes),
+    ("Default primary account", _ensure_primary_account),
+    ("accounts_id_seq", _ensure_accounts_id_seq),
+    ("Recurring events table", _ensure_recurring_events),
+    ("recurring_events.allow_consume column", _migrate_recurring_allow_consume),
+    ("transactions.recurring_event_id column", _migrate_transactions_recurring_event_id),
+    ("AI category suggestions table", _ensure_ai_category_suggestions),
+]
+
+
+def init_db():
+    """Ensure schema. Every step is idempotent and independent: a failing
+    step is logged and the remaining steps still run."""
+    conn = get_db()
+    try:
+        failed = [label for label, fn in _INIT_STEPS if not _run_step(conn, label, fn)]
+        if failed:
+            log_error(f"init_db completed with {len(failed)} failed step(s): {', '.join(failed)}")
     finally:
-            conn.close()
-            log_info("Database setup complete and connection closed.")
+        conn.close()
+        log_info("Database setup complete and connection closed.")
