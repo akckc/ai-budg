@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from db import get_db
 from repositories import simplefin_repository as sf_repo
 from repositories.ingestion_repository import record_ingestion_run
+from repositories.transaction_reconciliation_repository import _find_matching_recurring_event
 from services import simplefin_client
 from services import transaction_service
 
@@ -50,6 +51,7 @@ def _sync_account(conn, sf_account, account, result):
         "skipped": 0,
         "collisions": [],
         "before_sync_start": 0,
+        "linked_recurring": 0,
     }
     result["accounts"].append(acct_result)
 
@@ -73,6 +75,7 @@ def _sync_account(conn, sf_account, account, result):
         try:
             if sf_repo.transaction_exists_by_source_id(conn, account["id"], SOURCE, txn.id):
                 acct_result["skipped"] += 1
+                _link_recurring(conn, account, txn, acct_result)   # backfill older rows
                 continue
             description = build_description(txn.description, txn.payee)
             try:
@@ -85,6 +88,7 @@ def _sync_account(conn, sf_account, account, result):
                     account_id=account["id"],
                 )
                 acct_result["inserted"] += 1
+                _link_recurring(conn, account, txn, acct_result)
             except ValueError:
                 # UNIQUE(account_id, date, description, amount): already in the
                 # ledger from another source (CSV/manual) or a same-day twin.
@@ -103,6 +107,27 @@ def _sync_account(conn, sf_account, account, result):
                 f"Transaction failed for {account['account_name']} on {txn.posted}: "
                 f"{type(e).__name__}: {e}"
             )
+
+
+def _link_recurring(conn, account, txn, acct_result):
+    """Tag a stored, unlinked SimpleFIN transaction with its recurring event.
+
+    Same matcher CSV import uses (amount within the event's
+    amount_tolerance_pct, date within ±5 days of an
+    occurrence). Without this link the projection can't see a bill as paid,
+    and A4's overdue carry-forward would double-count it against the bank
+    balance.
+    """
+    row = sf_repo.get_unlinked_transaction_by_source_id(conn, account["id"], SOURCE, txn.id)
+    if row is None:
+        return
+    txn_id, amount, txn_date = row
+    event_id = _find_matching_recurring_event(conn, amount, txn_date)
+    if event_id is not None:
+        transaction_service.link_transaction_to_recurring(
+            transaction_id=txn_id, recurring_event_id=event_id,
+        )
+        acct_result["linked_recurring"] += 1
 
 
 def _status(result):

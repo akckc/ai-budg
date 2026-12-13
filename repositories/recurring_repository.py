@@ -11,6 +11,7 @@ def create_recurring_event(
     day_of_month: int | None,
     anchor_date: str,
     active: bool,
+    amount_tolerance_pct: float = 2.0,
 ) -> int:
     """
     Insert a new row into recurring_events and return the new id.
@@ -36,11 +37,12 @@ def create_recurring_event(
                 frequency,
                 day_of_month,
                 anchor_date,
-                active
+                active,
+                amount_tolerance_pct
             )
             VALUES (
                 nextval('recurring_events_id_seq'),
-                ?, ?, ?, ?, ?, ?, CAST(? AS DATE), ?
+                ?, ?, ?, ?, ?, ?, CAST(? AS DATE), ?, ?
             )
             RETURNING id
             """,
@@ -53,6 +55,7 @@ def create_recurring_event(
                 day_of_month,
                 anchor_date,
                 active,
+                amount_tolerance_pct,
             ],
         ).fetchone()
         return int(row[0])
@@ -65,7 +68,8 @@ def list_recurring_events(*, include_inactive: bool = True) -> list[dict]:
     Return recurring events as a list of dicts, including account_name if possible via join.
 
     Required keys in each dict:
-    - id, account_id, account_name, name, amount, category, frequency, day_of_month, anchor_date, active
+    - id, account_id, account_name, name, amount, category, frequency, day_of_month, anchor_date, active,
+      allow_consume, amount_tolerance_pct
     """
     conn = get_db()
     try:
@@ -81,7 +85,8 @@ def list_recurring_events(*, include_inactive: bool = True) -> list[dict]:
                 re.day_of_month,
                 re.anchor_date,
                 re.active,
-                re.allow_consume
+                re.allow_consume,
+                re.amount_tolerance_pct
             FROM recurring_events re
             LEFT JOIN accounts a ON a.id = re.account_id
         """
@@ -107,6 +112,7 @@ def list_recurring_events(*, include_inactive: bool = True) -> list[dict]:
                     "anchor_date": anchor.isoformat() if anchor else None,
                     "active": bool(row[9]),
                     "allow_consume": bool(row[10]) if row[10] is not None else True,
+                    "amount_tolerance_pct": float(row[11]) if row[11] is not None else 2.0,
                 }
             )
 

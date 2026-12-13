@@ -25,6 +25,7 @@ class RecurringAddRequest(BaseModel):
     day_of_month: int | None = None
     anchor_date: str
     active: bool = True
+    amount_tolerance_pct: float | None = None
 
 
 class RecurringToggleRequest(BaseModel):

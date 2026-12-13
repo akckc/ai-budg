@@ -63,6 +63,14 @@ def find_next_paycheck_date(upcoming: list):
     )
 
 
+def format_overdue_line(item: dict) -> str:
+    """'⚠ overdue: Mortgage $1,604.00 (due Dec 12)' for a projection overdue item."""
+    amount = item['amount']
+    shown = _fmt(abs(amount)) if amount < 0 else f"+{_fmt(amount)}"
+    due = item['due_date'].strftime("%b ") + str(item['due_date'].day)
+    return f"⚠ overdue: {item['name']} {shown} (due {due})"
+
+
 def _allowed(update: Update) -> bool:
     """Return True if the message is from a permitted chat (or no restriction set)."""
     if not TELEGRAM_CHAT_ID:
@@ -116,10 +124,13 @@ async def cmd_summary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "*Upcoming — next 14 days:*",
     ]
 
+    for item in projection.overdue:
+        lines.append(f"  {format_overdue_line(item)}")
+
     if upcoming:
         for occ_date, name, amount in upcoming:
             lines.append(f"  {_fmt_date(occ_date)}  {name}  {_fmt(amount)}")
-    else:
+    elif not projection.overdue:
         lines.append("  None scheduled")
 
     end_balance = (

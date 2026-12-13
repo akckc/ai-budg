@@ -8,9 +8,14 @@ from services.balance_service import (
 )
 from services.forecast_service import (
     get_active_recurring_events,
+    get_occurrences_between,
     get_occurrences_in_window,
 )
 from models.projection_dto import DailyProjection, ProjectionResult
+
+# A4: unconsumed allow_consume occurrences in [today - N, today - 1] are
+# carried forward onto today's bucket instead of silently dropping out.
+OVERDUE_LOOKBACK_DAYS = 10
 
 
 def _is_consumed(event_id: int, occ_date: date, consumed_map: dict) -> bool:
@@ -20,6 +25,35 @@ def _is_consumed(event_id: int, occ_date: date, consumed_map: dict) -> bool:
         if abs((tx_date - occ_date).days) <= 3:
             return True
     return False
+
+
+def find_overdue_occurrences(events, consumed_map: dict, today: date) -> list:
+    """Unconsumed allow_consume occurrences due in [today - OVERDUE_LOOKBACK_DAYS, today - 1].
+
+    Pure. Returns [{event_id, name, amount, due_date}] sorted by due date.
+    Variable-spend events (allow_consume = FALSE) are never carried. Only
+    outflows (amount < 0) are carried: an unlinked paycheck (e.g. net pay off
+    the template by more than the event's link tolerance) must not inflate
+    Safe-to-Spend with income that may already be in the bank balance.
+    """
+    start = today - timedelta(days=OVERDUE_LOOKBACK_DAYS)
+    end = today - timedelta(days=1)
+    overdue = []
+    for event in events:
+        if not event.get('allow_consume', True) or event['amount'] >= 0:
+            continue
+        event_id = int(event['id'])
+        for occ in get_occurrences_between(event, start, end):
+            if _is_consumed(event_id, occ, consumed_map):
+                continue
+            overdue.append({
+                'event_id': event_id,
+                'name': event['name'],
+                'amount': event['amount'],
+                'due_date': occ,
+            })
+    overdue.sort(key=lambda o: (o['due_date'], o['name']))
+    return overdue
 
 
 def calculate_two_week_projection(as_of_date: Optional[date] = None, days: int = 14) -> ProjectionResult:
@@ -46,13 +80,14 @@ def calculate_two_week_projection(as_of_date: Optional[date] = None, days: int =
     try:
         events = filter_in_scope_events(get_active_recurring_events(conn), in_scope_ids)
 
-        # Query transactions linked to recurring events in the window (±3 day buffer)
+        # Transactions linked to recurring events, from the start of the overdue
+        # lookback through the end of the window (±3 day buffer each side)
         consumed_rows = conn.execute("""
             SELECT recurring_event_id, date
             FROM transactions
             WHERE recurring_event_id IS NOT NULL
               AND date BETWEEN ? AND ?
-        """, [today - timedelta(days=3), end_date + timedelta(days=3)]).fetchall()
+        """, [today - timedelta(days=OVERDUE_LOOKBACK_DAYS + 3), end_date + timedelta(days=3)]).fetchall()
     finally:
         conn.close()
 
@@ -71,6 +106,19 @@ def calculate_two_week_projection(as_of_date: Optional[date] = None, days: int =
         iter_day += timedelta(days=1)
 
     total_upcoming = 0.0
+
+    # Overdue bills (A4): apply on today's bucket, once each.
+    overdue = find_overdue_occurrences(events, consumed_map, today)
+    for item in overdue:
+        daily_deltas[today] += item['amount']
+        daily_events[today].append({
+            'name': item['name'],
+            'amount': item['amount'],
+            'overdue': True,
+            'due_date': item['due_date'],
+        })
+        total_upcoming += item['amount']
+
     for event in events:
         allow_consume = event.get('allow_consume', True)
         occurrences = get_occurrences_in_window(event, today, window_days=days)
@@ -96,4 +144,5 @@ def calculate_two_week_projection(as_of_date: Optional[date] = None, days: int =
         starting_balance=starting_balance,
         timeline=timeline,
         safe_to_spend=safe_to_spend,
+        overdue=overdue,
     )

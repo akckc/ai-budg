@@ -178,6 +178,35 @@ def _migrate_recurring_allow_consume(conn):
     conn.execute("ALTER TABLE recurring_events ADD COLUMN IF NOT EXISTS allow_consume BOOLEAN DEFAULT TRUE")
 
 
+def _migrate_recurring_amount_tolerance_pct(conn):
+    # Per-event amount tolerance for linking transactions to recurring events
+    # (replaces the hard-coded 2%). One-time: 'KC BPU' (variable utility bill)
+    # gets 30 only in the run that adds the column, so a later edit sticks.
+    exists = conn.execute(
+        """
+        SELECT COUNT(*) FROM duckdb_columns()
+        WHERE table_name = 'recurring_events' AND column_name = 'amount_tolerance_pct'
+        """
+    ).fetchone()[0]
+    if exists:
+        return
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        conn.execute(
+            "ALTER TABLE recurring_events ADD COLUMN amount_tolerance_pct DOUBLE DEFAULT 2.0"
+        )
+        updated = conn.execute(
+            "UPDATE recurring_events SET amount_tolerance_pct = 30.0 "
+            "WHERE name = 'KC BPU' AND active = TRUE RETURNING id"
+        ).fetchall()
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")  # explicit BEGIN above, so a transaction is active
+        raise
+    log_info("Added recurring_events.amount_tolerance_pct column.")
+    log_info(f"Set amount_tolerance_pct = 30 on {len(updated)} active 'KC BPU' event(s).")
+
+
 def _migrate_transactions_recurring_event_id(conn):
     conn.execute("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS recurring_event_id BIGINT")
 
@@ -281,6 +310,8 @@ _INIT_STEPS = [
     ("accounts_id_seq", _ensure_accounts_id_seq),
     ("Recurring events table", _ensure_recurring_events),
     ("recurring_events.allow_consume column", _migrate_recurring_allow_consume),
+    ("recurring_events.amount_tolerance_pct column + one-time KC BPU 30%",
+     _migrate_recurring_amount_tolerance_pct),
     ("transactions.recurring_event_id column", _migrate_transactions_recurring_event_id),
     ("AI category suggestions table", _ensure_ai_category_suggestions),
     ("accounts.simplefin_account_id column", _migrate_accounts_simplefin_account_id),

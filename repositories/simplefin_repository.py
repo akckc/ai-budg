@@ -61,6 +61,19 @@ def transaction_exists_by_source_id(conn, account_id, source, source_id):
     return row is not None
 
 
+def get_unlinked_transaction_by_source_id(conn, account_id, source, source_id):
+    """(id, amount, date) of the stored transaction if it has no recurring_event_id, else None."""
+    return conn.execute(
+        """
+        SELECT id, amount, date FROM transactions
+        WHERE account_id = ? AND source = ? AND source_id = ?
+          AND recurring_event_id IS NULL
+        LIMIT 1
+        """,
+        (account_id, source, source_id),
+    ).fetchone()
+
+
 def insert_balance_snapshot(conn, account_id, balance, balance_date, available_balance=None):
     """Insert a snapshot; a duplicate (account_id, balance_date) is ignored.
 

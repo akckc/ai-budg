@@ -18,15 +18,21 @@ def set_transaction_recurring_link(*, transaction_id: int, recurring_event_id: i
         conn.close()
 
 
+DEFAULT_AMOUNT_TOLERANCE_PCT = 2.0
+
+
 def _find_matching_recurring_event(conn, amount: float, tx_date) -> Optional[int]:
     """
     Find a consumable recurring event matching the given amount and date.
 
     Matches by:
-    - amount: ≤2% variance against event amount
+    - amount: |amount - event amount| / max(|amount|, |event amount|) within the
+      event's amount_tolerance_pct (default 2%)
     - date: tx_date falls within ±5 days of an expected occurrence
 
-    Returns the event id if found, else None.
+    If several events match, the closest amount wins (then closest date, then
+    lowest id), so a wide-tolerance event can't grab a payment that fits a
+    tighter one better. Returns the event id if found, else None.
     """
     from services.forecast_service import get_occurrences_in_window
 
@@ -34,24 +40,27 @@ def _find_matching_recurring_event(conn, amount: float, tx_date) -> Optional[int
         tx_date = datetime.strptime(tx_date, '%Y-%m-%d').date()
 
     rows = conn.execute("""
-        SELECT id, amount, frequency, day_of_month, anchor_date
+        SELECT id, amount, frequency, day_of_month, anchor_date,
+               COALESCE(amount_tolerance_pct, ?)
         FROM recurring_events
         WHERE active = TRUE AND (allow_consume = TRUE OR allow_consume IS NULL)
-    """).fetchall()
+        ORDER BY id
+    """, [DEFAULT_AMOUNT_TOLERANCE_PCT]).fetchall()
 
     window_start = tx_date - timedelta(days=5)
 
+    best = None  # (relative_variance, days_off, event_id)
     for row in rows:
-        event_id, event_amount, frequency, day_of_month, anchor_date = row
+        event_id, event_amount, frequency, day_of_month, anchor_date, tolerance_pct = row
 
-        # Amount check: ≤2% variance
+        # Amount check: within the event's tolerance
         ref = max(abs(float(amount)), abs(float(event_amount)))
         if ref == 0:
-            amount_match = float(amount) == float(event_amount)
+            variance = 0.0 if float(amount) == float(event_amount) else float('inf')
         else:
-            amount_match = abs(float(amount) - float(event_amount)) / ref <= 0.02
+            variance = abs(float(amount) - float(event_amount)) / ref
 
-        if not amount_match:
+        if variance > float(tolerance_pct) / 100.0:
             continue
 
         # Date check: any occurrence within ±5 days of tx_date
@@ -62,11 +71,16 @@ def _find_matching_recurring_event(conn, amount: float, tx_date) -> Optional[int
             'amount': float(event_amount),
         }
         occurrences = get_occurrences_in_window(event_dict, window_start, window_days=10)
-        for occ in occurrences:
-            if abs((tx_date - occ).days) <= 5:
-                return int(event_id)
+        days_off = [abs((tx_date - occ).days) for occ in occurrences]
+        days_off = [d for d in days_off if d <= 5]
+        if not days_off:
+            continue
 
-    return None
+        candidate = (variance, min(days_off), int(event_id))
+        if best is None or candidate < best:
+            best = candidate
+
+    return best[2] if best else None
 
 
 def _normalize_text(text: str) -> str:

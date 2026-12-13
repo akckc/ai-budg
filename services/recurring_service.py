@@ -9,6 +9,20 @@ from repositories.recurring_repository import (
 )
 
 ALLOWED_FREQUENCIES = ("monthly", "biweekly")
+DEFAULT_AMOUNT_TOLERANCE_PCT = 2.0
+
+
+def _parse_amount_tolerance_pct(value) -> float:
+    """Optional percentage 0..100; None means the 2% default."""
+    if value is None:
+        return DEFAULT_AMOUNT_TOLERANCE_PCT
+    try:
+        pct = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("amount_tolerance_pct must be a number")
+    if not 0 <= pct <= 100:
+        raise ValueError("amount_tolerance_pct must be between 0 and 100")
+    return pct
 
 
 def add_recurring_event(payload: dict) -> int:
@@ -26,6 +40,8 @@ def add_recurring_event(payload: dict) -> int:
     - if frequency == 'biweekly': day_of_month must be None (or ignored)
     - category optional
     - active default True
+    - amount_tolerance_pct optional, 0..100 (default 2.0): how far a transaction's
+      amount may differ and still be linked to this event
     """
     if "account_id" not in payload:
         raise ValueError("account_id is required")
@@ -87,6 +103,8 @@ def add_recurring_event(payload: dict) -> int:
     else:
         active = bool(active)
 
+    amount_tolerance_pct = _parse_amount_tolerance_pct(payload.get("amount_tolerance_pct"))
+
     return create_recurring_event(
         account_id=account_id,
         name=name,
@@ -96,6 +114,7 @@ def add_recurring_event(payload: dict) -> int:
         day_of_month=day_of_month,
         anchor_date=anchor_date,
         active=active,
+        amount_tolerance_pct=amount_tolerance_pct,
     )
 
 

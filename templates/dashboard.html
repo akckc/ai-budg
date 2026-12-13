@@ -334,6 +334,7 @@
         <ul>
         {% for item in upcoming_items %}
             <li>
+                {% if item.overdue %}<span style="color: var(--color-expense);">⚠ overdue:</span>{% endif %}
                 {{ item.date.strftime("%b %d") }} —
                 {{ item.name }}: 
                 {% if item.amount >= 0 %}
@@ -363,7 +364,7 @@
     <ul>
         {% for item in upcoming_items %}
         <li>
-            {{ item.date }} - {{ item.name }} : 
+            {% if item.overdue %}<span style="color: var(--color-expense);">⚠ overdue (due {{ item.date }}):</span> {{ item.name }} :{% else %}{{ item.date }} - {{ item.name }} :{% endif %}
             <span style="color: {{ 'var(--color-income)' if item.amount >= 0 else 'var(--color-expense)' }}">
                 ${{ item.amount | round(2) }}
             </span>
