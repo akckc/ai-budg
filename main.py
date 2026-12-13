@@ -12,6 +12,7 @@ from routes.ai import router as ai_router
 from routes.reconciliation import router as reconciliation_router
 from routes.hygiene import router as hygiene_router
 from routes.budget_suggest import router as budget_suggest_router
+from routes.sync import router as sync_router, jobs_router
 
 app = FastAPI()
 
@@ -29,6 +30,8 @@ app.include_router(ai_router)
 app.include_router(reconciliation_router)
 app.include_router(hygiene_router)
 app.include_router(budget_suggest_router)
+app.include_router(sync_router)
+app.include_router(jobs_router)
 
 
 @app.on_event("startup")

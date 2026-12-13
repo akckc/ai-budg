@@ -137,11 +137,13 @@ def parse_accounts_response(payload: dict, include_pending: bool = False) -> Sim
 # HTTP
 # -----------------------------
 
-def fetch_accounts(start_date: date, end_date: date, include_pending: bool = False) -> SimpleFINAccountsResponse:
+def fetch_accounts(start_date: date, end_date: date, include_pending: bool = False,
+                   balances_only: bool = False) -> SimpleFINAccountsResponse:
     """GET {access_url}/accounts for start_date..end_date (both inclusive).
 
     SimpleFIN's end-date is exclusive, so midnight UTC of the day after
-    end_date is sent.
+    end_date is sent. balances_only=True asks the server to omit
+    transactions (protocol "balances-only=1").
     """
     base, auth = _split_credentials(_get_access_url())
     params = {
@@ -150,6 +152,8 @@ def fetch_accounts(start_date: date, end_date: date, include_pending: bool = Fal
     }
     if include_pending:
         params["pending"] = 1
+    if balances_only:
+        params["balances-only"] = 1
 
     try:
         resp = requests.get(f"{base}/accounts", params=params, auth=auth, timeout=TIMEOUT_SECONDS)

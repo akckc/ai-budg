@@ -38,7 +38,7 @@ def update_transaction_category(transaction_id, category):
 def add_transaction(*, date, description, amount,
                     balance=None, category=None, source='manual',
                     user_id=None, merchant_id=None,
-                    account_id=None, account_name=None):
+                    account_id=None, account_name=None, source_id=None):
     """Service wrapper around repository insert.
 
     Accepts either ``account_id`` or ``account_name``; one of them must
@@ -71,6 +71,7 @@ def add_transaction(*, date, description, amount,
             merchant_normalized=merchant_normalized,
             account_id=account_id,
             account_name=account_name,
+            source_id=source_id,
         )
     finally:
         conn.close()

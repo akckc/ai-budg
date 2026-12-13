@@ -7,7 +7,7 @@ from db import get_db
 def insert_transaction(conn, date, description, amount,
                        balance=None, category=None, source='unknown',
                        user_id=None, merchant_id=None, merchant_normalized=None,
-                       account_id=None, account_name=None):
+                       account_id=None, account_name=None, source_id=None):
     """
     Inserts a transaction into the DB.
 
@@ -42,10 +42,10 @@ def insert_transaction(conn, date, description, amount,
         conn.execute(
             """
             INSERT INTO transactions
-            (account_id, date, description, amount, balance, category, source, user_id, merchant_id, merchant_normalized)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (account_id, date, description, amount, balance, category, source, user_id, merchant_id, merchant_normalized, source_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (account_id, date, description, amount, balance, category, source, user_id, merchant_id, merchant_normalized)
+            (account_id, date, description, amount, balance, category, source, user_id, merchant_id, merchant_normalized, source_id)
         )
     except Exception as e:
         msg = str(e).lower()

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>SimpleFIN Accounts</title>
+    <style>
+        :root {
+            --bg-main: #2F2F2F;
+            --bg-card: #3A3A3A;
+            --bg-card-hover: #444444;
+            --border-default: #505050;
+            --text-primary: #F2F2F2;
+            --text-secondary: #C8C8C8;
+            --text-muted: #9A9A9A;
+            --color-income: #3FB950;
+            --color-expense: #F85149;
+            --color-budget: #58A6FF;
+            --color-warning: #F2CC60;
+        }
+        body { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; padding: 32px; background: var(--bg-main); color: var(--text-primary); margin: 0; }
+        h2 { font-size: 28px; margin: 0 0 8px 0; }
+        .subtitle { color: var(--text-muted); font-size: 14px; margin: 0 0 24px 0; }
+        a { color: var(--color-budget); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .card { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 8px; padding: 16px; margin-bottom: 24px; }
+        .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+        .acct-name { font-size: 16px; font-weight: 600; }
+        .org { color: var(--text-muted); font-size: 12px; }
+        .balance { font-family: 'JetBrains Mono', monospace; font-size: 20px; font-weight: 600; }
+        .balance.pos { color: var(--color-income); }
+        .balance.neg { color: var(--color-expense); }
+        .as-of { color: var(--text-muted); font-size: 12px; text-align: right; }
+        .state { font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; }
+        .state.unmapped { color: var(--color-warning); }
+        .fields { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+        label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+        label.inline { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--text-primary); padding-bottom: 8px; }
+        select, input[type=text], input[type=date] { padding: 8px; background: var(--bg-main); border: 1px solid var(--border-default); color: var(--text-primary); border-radius: 6px; font-size: 14px; }
+        select:focus, input:focus { outline: none; border-color: var(--color-budget); }
+        input[type=date] { color-scheme: dark; }
+        .new-fields { display: flex; gap: 16px; }
+        .new-fields.hidden { display: none; }
+        button { padding: 8px 14px; cursor: pointer; background: var(--color-budget); color: #fff; border: none; border-radius: 6px; font-weight: 600; font-size: 14px; }
+        button:hover { background: #6CB6FF; }
+        button:disabled { background: #555; cursor: not-allowed; }
+        .result { font-size: 13px; margin-top: 10px; min-height: 18px; }
+        .result.ok { color: var(--color-income); }
+        .result.err { color: var(--color-expense); }
+        .banner { border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; font-size: 14px; }
+        .banner.err { background: rgba(248,81,73,.12); border: 1px solid rgba(248,81,73,.4); color: var(--color-expense); }
+        .banner.warn { background: rgba(242,204,96,.12); border: 1px solid rgba(242,204,96,.35); color: var(--color-warning); }
+        .banner ul { margin: 6px 0 0 18px; padding: 0; }
+        .empty { color: var(--text-muted); }
+    </style>
+</head>
+<body>
+    <h2>SimpleFIN Accounts</h2>
+    <p class="subtitle">Map each bank account to a Budget-AI account. Transactions are imported from the sync start date onward.</p>
+    <p><a href="/dashboard">&larr; Back to Dashboard</a></p>
+
+    {% if fetch_error %}
+    <div class="banner err">Could not load accounts from SimpleFIN: {{ fetch_error }}</div>
+    {% endif %}
+
+    {% if sf_errors %}
+    <div class="banner warn">SimpleFIN reported:
+        <ul>{% for e in sf_errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if stale_mappings %}
+    <div class="banner warn">Mapped accounts not returned by SimpleFIN:
+        <ul>{% for a in stale_mappings %}<li>{{ a.account_name }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if not rows and not fetch_error %}
+    <p class="empty">SimpleFIN returned no accounts.</p>
+    {% endif %}
+
+    {% for row in rows %}
+    {% set sf = row.sf %}
+    <div class="card">
+        <div class="card-head">
+            <div>
+                <div class="acct-name">{{ sf.name }}</div>
+                <div class="org">{{ sf.org_name or "Unknown institution" }}</div>
+            </div>
+            <div>
+                <div class="balance {{ 'neg' if sf.balance < 0 else 'pos' }}">{{ "{:,.2f}".format(sf.balance) }}</div>
+                <div class="as-of">as of {{ sf.balance_date.strftime("%Y-%m-%d %H:%M") }} UTC</div>
+            </div>
+        </div>
+
+        <div class="state {{ '' if row.mapped else 'unmapped' }}" data-role="state">
+            {% if row.mapped %}
+            Mapped to <strong>{{ row.mapped.account_name }}</strong>,
+            syncing from {{ row.mapped.sync_start_date or "—" }},
+            {{ "included in" if row.mapped.include_in_safe_to_spend else "excluded from" }} Safe-to-Spend.
+            {% else %}
+            Not mapped — this account is skipped during sync.
+            {% endif %}
+        </div>
+
+        <form class="map-form">
+            <input type="hidden" name="sf_account_id" value="{{ sf.id }}">
+            <input type="hidden" name="institution" value="{{ sf.org_name or '' }}">
+            <div class="fields">
+                <label>Budget-AI account
+                    <select name="target" class="target-select">
+                        <option value="{{ new_target }}" data-default-start="{{ today }}" data-sts=""
+                            {{ 'selected' if row.selected_target == new_target }}>+ Create new account</option>
+                        {% for a in budget_accounts %}
+                        {% set taken = a.simplefin_account_id and a.simplefin_account_id != sf.id %}
+                        <option value="{{ a.id }}"
+                            data-default-start="{{ a.sync_start_date if a.simplefin_account_id == sf.id and a.sync_start_date else a.default_sync_start }}"
+                            data-sts="{{ '1' if a.include_in_safe_to_spend else '' }}"
+                            data-mapped-sf="{{ a.simplefin_account_id or '' }}"
+                            {{ 'selected' if row.selected_target == a.id }}
+                            {{ 'disabled' if taken }}>
+                            {{ a.account_name }}{% if a.account_type %} ({{ a.account_type }}){% endif %}{% if taken %} — mapped elsewhere{% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <div class="new-fields {{ '' if row.selected_target == new_target else 'hidden' }}">
+                    <label>New account name
+                        <input type="text" name="new_name" value="{{ sf.name }}">
+                    </label>
+                    <label>Type
+                        <select name="new_account_type">
+                            {% for t in account_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                        </select>
+                    </label>
+                </div>
+
+                <label>Sync start date
+                    <input type="date" name="sync_start_date" value="{{ row.sync_start_date }}" max="{{ today }}">
+                </label>
+
+                <label class="inline">
+                    <input type="checkbox" name="include_in_safe_to_spend" {{ 'checked' if row.include_checked }}>
+                    Include in Safe-to-Spend
+                </label>
+
+                <button type="submit">Save mapping</button>
+            </div>
+            <div class="result" data-role="result"></div>
+        </form>
+    </div>
+    {% endfor %}
+
+    {% raw %}
+    <script>
+        function esc(s) {
+            return String(s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        // Selecting a target fills in that account's defaults.
+        function onTargetChange(select) {
+            const form = select.closest('form');
+            const opt = select.selectedOptions[0];
+            form.querySelector('.new-fields').classList.toggle('hidden', select.value !== 'new');
+            form.querySelector('input[name=sync_start_date]').value = opt.dataset.defaultStart;
+            form.querySelector('input[name=include_in_safe_to_spend]').checked = opt.dataset.sts === '1';
+        }
+
+        function stateText(acct) {
+            const scope = acct.include_in_safe_to_spend ? 'included in' : 'excluded from';
+            return `Mapped to <strong>${esc(acct.account_name)}</strong>, syncing from ` +
+                   `${esc(acct.sync_start_date)}, ${scope} Safe-to-Spend.`;
+        }
+
+        async function onSubmit(event) {
+            event.preventDefault();
+            const form = event.target;
+            const button = form.querySelector('button');
+            const result = form.querySelector('[data-role=result]');
+            button.disabled = true;
+            result.className = 'result';
+            result.textContent = 'Saving…';
+            try {
+                const res = await fetch('/sync/simplefin/map', { method: 'POST', body: new FormData(form) });
+                const data = await res.json();
+                if (!data.ok) {
+                    result.className = 'result err';
+                    result.textContent = data.error;
+                    return;
+                }
+                const acct = data.account;
+                const sfId = form.querySelector('input[name=sf_account_id]').value;
+                const state = form.closest('.card').querySelector('[data-role=state]');
+                state.className = 'state';
+                state.innerHTML = stateText(acct);
+                result.className = 'result ok';
+                result.textContent = data.created ? 'Saved — new account created.' : 'Saved.';
+
+                // Keep every row's account list in step with the new mapping.
+                document.querySelectorAll('.target-select').forEach(sel => {
+                    const rowSfId = sel.closest('form').querySelector('input[name=sf_account_id]').value;
+                    // An account previously mapped to this SimpleFIN account is free again.
+                    sel.querySelectorAll('option[data-mapped-sf]').forEach(o => {
+                        if (o.dataset.mappedSf === sfId && o.value !== String(acct.id)) {
+                            o.dataset.mappedSf = '';
+                            o.disabled = false;
+                            o.textContent = o.textContent.replace(' — mapped elsewhere', '');
+                        }
+                    });
+                    let opt = sel.querySelector(`option[value="${acct.id}"]`);
+                    if (!opt) {
+                        opt = document.createElement('option');
+                        opt.value = acct.id;
+                        opt.textContent = `${acct.account_name} (${acct.account_type})`;
+                        sel.appendChild(opt);
+                    }
+                    opt.dataset.defaultStart = acct.sync_start_date;
+                    opt.dataset.sts = acct.include_in_safe_to_spend ? '1' : '';
+                    opt.dataset.mappedSf = sfId;
+                    opt.disabled = rowSfId !== sfId;
+                    if (rowSfId === sfId) {
+                        opt.selected = true;
+                        sel.closest('form').querySelector('.new-fields').classList.add('hidden');
+                    }
+                });
+            } catch (e) {
+                result.className = 'result err';
+                result.textContent = 'Save failed: ' + e;
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        document.querySelectorAll('.target-select').forEach(sel =>
+            sel.addEventListener('change', () => onTargetChange(sel)));
+        document.querySelectorAll('.map-form').forEach(form =>
+            form.addEventListener('submit', onSubmit));
+    </script>
+    {% endraw %}
+</body>
+</html>

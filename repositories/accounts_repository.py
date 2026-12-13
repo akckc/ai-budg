@@ -46,3 +46,15 @@ def list_accounts():
         return [{"id": r[0], "account_name": r[1]} for r in rows]
     finally:
         conn.close()
+
+
+def create_account(conn, account_name, account_type=None, institution=None):
+    """Insert a new account and return its id. Caller passes conn."""
+    return conn.execute(
+        """
+        INSERT INTO accounts (id, account_name, institution, account_type)
+        VALUES (nextval('accounts_id_seq'), ?, ?, ?)
+        RETURNING id
+        """,
+        (account_name, institution, account_type),
+    ).fetchone()[0]

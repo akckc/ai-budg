@@ -119,3 +119,11 @@ def get_last_successful_sync(conn, source=None):
     sql += " ORDER BY finished_at DESC NULLS LAST, id DESC LIMIT 1"
     row = conn.execute(sql, params).fetchone()
     return _row_to_dict(_SYNC_RUN_KEYS, row)
+
+
+def get_max_transaction_date_by_account(conn):
+    """Return {account_id: max(date)} over the ledger."""
+    rows = conn.execute(
+        "SELECT account_id, MAX(date) FROM transactions GROUP BY account_id"
+    ).fetchall()
+    return {r[0]: r[1] for r in rows}
