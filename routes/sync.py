@@ -3,6 +3,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from routes.dashboard import templates
 from routes.jobs_auth import require_jobs_token
+from services.balance_service import get_starting_balance
 from services.simplefin_mapping_service import get_mapping_page, save_mapping
 from services.simplefin_sync_service import run_sync
 
@@ -42,3 +43,9 @@ def simplefin_map(
         institution=institution,
     )
     return JSONResponse(result, status_code=200 if result["ok"] else 400)
+
+
+@router.get("/balances")
+def balances():
+    """Read-only debug view of the Safe-to-Spend starting balance."""
+    return get_starting_balance()

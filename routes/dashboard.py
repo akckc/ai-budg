@@ -6,6 +6,7 @@ from db import get_db
 from services.forecast_service import calculate_two_week_forecast
 from services.projection_service import calculate_two_week_projection
 from services.budget_service import get_spend_vs_budget_summary
+from services.balance_service import get_starting_balance
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
@@ -17,12 +18,11 @@ def root():
 
 @router.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
-    conn = get_db()
+    # --- Current balance (Safe-to-Spend scope, DA v1.2 #3/#5) ---
+    # Opens and closes its own connection, before ours is opened.
+    current_balance = get_starting_balance()["total"]
 
-    # --- Current balance ---
-    current_balance = conn.execute(
-        "SELECT COALESCE(SUM(amount),0) FROM transactions"
-    ).fetchone()[0]
+    conn = get_db()
 
     # Spend vs budget summary (Sprint 8)
     spend_vs_budget = get_spend_vs_budget_summary()

@@ -14,8 +14,11 @@ def get_active_recurring_events(conn):
 
     return [dict(zip(columns, row)) for row in rows]
 
-def get_current_balance(conn):
-    return conn.execute("SELECT COALESCE(SUM(amount),0) FROM transactions").fetchone()[0]
+def get_current_balance(conn=None):
+    """Safe-to-Spend starting balance (DA v1.2 #3/#5). ``conn`` is unused; kept
+    for signature compatibility."""
+    from services.balance_service import get_starting_balance
+    return get_starting_balance()["total"]
 
 def get_occurrences_in_window(event, today, window_days=14):
     occurrences = []
@@ -77,8 +80,10 @@ def calculate_two_week_forecast(conn, today=None):
     from services.projection_service import calculate_two_week_projection
     proj = calculate_two_week_projection()
 
-    # rebuild upcoming items so the old template continues to work
-    events = get_active_recurring_events(conn)
+    # rebuild upcoming items so the old template continues to work;
+    # scoped to Safe-to-Spend accounts like the projection (DA v1.2 #5)
+    from services.balance_service import filter_in_scope_events
+    events = filter_in_scope_events(get_active_recurring_events(conn))
     upcoming_total = 0
     upcoming_items = []
 

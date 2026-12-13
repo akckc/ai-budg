@@ -233,7 +233,7 @@ Scheduled work (e.g. sync) is triggered by Unraid cron calling POST /jobs/* endp
 ❌ No in-process background jobs or schedulers.
 
 #3 Bank balance is authoritative
-Projection starting balance = latest account_balance_snapshots.balance for each in-scope account.
+Projection starting balance = latest account_balance_snapshots.balance plus manual transactions entered after the snapshot was captured (preserves Tier 0 'manual entry updates forecast immediately'), for each in-scope account.
 If an account has no snapshot, fall back to the ledger sum for that account.
 The ledger sum is still computed and kept for drift reporting (bank balance vs ledger).
 

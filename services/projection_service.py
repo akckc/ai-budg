@@ -1,7 +1,11 @@
 from datetime import date, timedelta
 from typing import Optional
 from db import get_db
-from services.transaction_service import get_all_transactions
+from services.balance_service import (
+    filter_in_scope_events,
+    get_in_scope_account_ids,
+    get_starting_balance,
+)
 from services.forecast_service import (
     get_active_recurring_events,
     get_occurrences_in_window,
@@ -19,9 +23,12 @@ def _is_consumed(event_id: int, occ_date: date, consumed_map: dict) -> bool:
 
 
 def calculate_two_week_projection(as_of_date: Optional[date] = None, days: int = 14) -> ProjectionResult:
-    """Deterministic N-day projection as defined by DA v1.1.
+    """Deterministic N-day projection as defined by DA v1.1, scoped per DA v1.2.
 
-    Pure function of ledger state, recurring templates, and an optional reference date.
+    Pure function of ledger state, balance snapshots, recurring templates,
+    account scope flags, and an optional reference date.
+    Starting balance and recurring events come only from accounts with
+    include_in_safe_to_spend = TRUE (DA v1.2 #3, #5).
     If ``as_of_date`` is not provided, defaults to ``date.today()``.
     ``days`` controls the forecast window length (default 14).
     No writes, no side effects, inclusive window definition.
@@ -29,15 +36,15 @@ def calculate_two_week_projection(as_of_date: Optional[date] = None, days: int =
     today = as_of_date if as_of_date is not None else date.today()
     end_date = today + timedelta(days=days)
 
-    # --- starting balance via service/repository chain ---
-    txs = get_all_transactions()
-    # amount is the 5th column in the repository's SELECT
-    starting_balance = sum(tx[4] for tx in txs)
+    # --- starting balance: bank snapshot or ledger sum, in-scope accounts only ---
+    balances = get_starting_balance()
+    starting_balance = balances["total"]
+    in_scope_ids = get_in_scope_account_ids(balances)
 
     # --- fetch active recurring templates and consumed transactions ---
     conn = get_db()
     try:
-        events = get_active_recurring_events(conn)
+        events = filter_in_scope_events(get_active_recurring_events(conn), in_scope_ids)
 
         # Query transactions linked to recurring events in the window (±3 day buffer)
         consumed_rows = conn.execute("""

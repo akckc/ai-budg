@@ -7,6 +7,7 @@ from telegram import Update
 from telegram.ext import Application, ApplicationBuilder, CommandHandler, ContextTypes
 
 from db import get_db
+from services.balance_service import filter_in_scope_events
 from services.forecast_service import get_active_recurring_events, get_occurrences_in_window
 from services.projection_service import calculate_two_week_projection
 
@@ -30,6 +31,36 @@ def _fmt(amount: float) -> str:
 def _fmt_date(d) -> str:
     """'Mon Apr 21' — cross-platform (no %-d)."""
     return d.strftime("%a %b ") + str(d.day)
+
+
+PAYCHECK_THRESHOLD = 1500
+
+
+def get_upcoming_bills(today: date, window_days: int = 14) -> list:
+    """(date, name, amount) for in-scope recurring events in the window, sorted.
+
+    Scoped to Safe-to-Spend accounts, same as the projection (DA v1.2 #5).
+    Opens and closes its own connection.
+    """
+    upcoming = []
+    conn = get_db()
+    try:
+        events = get_active_recurring_events(conn)
+    finally:
+        conn.close()
+    for event in filter_in_scope_events(events):
+        for occ in get_occurrences_in_window(event, today, window_days=window_days):
+            upcoming.append((occ, event['name'], event['amount']))
+    upcoming.sort(key=lambda x: x[0])
+    return upcoming
+
+
+def find_next_paycheck_date(upcoming: list):
+    """First upcoming occurrence with amount > PAYCHECK_THRESHOLD, or None."""
+    return next(
+        (occ_date for occ_date, name, amount in upcoming if amount > PAYCHECK_THRESHOLD),
+        None
+    )
 
 
 def _allowed(update: Update) -> bool:
@@ -64,24 +95,9 @@ async def cmd_summary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await update.message.reply_text(f"Error fetching forecast: {exc}")
         return
 
-    # Fetch upcoming bills directly from recurring events
-    today = date.today()
-    upcoming = []
-    conn = get_db()
-    try:
-        events = get_active_recurring_events(conn)
-        for event in events:
-            for occ in get_occurrences_in_window(event, today, window_days=14):
-                upcoming.append((occ, event['name'], event['amount']))
-    finally:
-        conn.close()
-
-    upcoming.sort(key=lambda x: x[0])
-
-    next_paycheck_date = next(
-        (occ_date for occ_date, name, amount in upcoming if amount > 1500),
-        None
-    )
+    # Upcoming bills from in-scope recurring events (same scope as the projection)
+    upcoming = get_upcoming_bills(date.today(), window_days=14)
+    next_paycheck_date = find_next_paycheck_date(upcoming)
 
     if next_paycheck_date:
         sts_label = f"Safe to spend until {_fmt_date(next_paycheck_date)}"
