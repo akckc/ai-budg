@@ -3,7 +3,9 @@ import logging
 import os
 from datetime import date
 
-from telegram import Update
+from telegram import Bot, Update
+from telegram.constants import ParseMode
+from telegram.error import BadRequest
 from telegram.ext import Application, ApplicationBuilder, CommandHandler, ContextTypes
 
 from db import get_db
@@ -63,6 +65,50 @@ def find_next_paycheck_date(upcoming: list):
     )
 
 
+def safe_to_spend_until(projection, next_paycheck_date):
+    """(label, amount) for the Safe-to-Spend line, shared by /summary and the digest.
+
+    With a next paycheck: the projected balance on the last day before it.
+    Without one: the projection's 14-day safe_to_spend.
+    """
+    if next_paycheck_date:
+        pre_pay = [dp for dp in projection.timeline if dp.date < next_paycheck_date]
+        amount = pre_pay[-1].projected_balance if pre_pay else projection.starting_balance
+        return f"Safe to spend until {_fmt_date(next_paycheck_date)}", amount
+    return "Safe to spend (14-day window)", projection.safe_to_spend
+
+
+def get_chat_ids() -> list:
+    """Chat ids from TELEGRAM_CHAT_ID (comma-separated), read at call time."""
+    raw = os.environ.get("TELEGRAM_CHAT_ID", "")
+    return [cid.strip() for cid in raw.split(",") if cid.strip()]
+
+
+def send_message(chat_id, text: str) -> None:
+    """Send one Markdown message outside the bot's polling loop (e.g. a cron job).
+
+    Runs its own short-lived event loop, so call it from a worker thread,
+    not from inside a running loop. If Telegram rejects the Markdown, the
+    message is re-sent as plain text rather than lost. Raises on any other
+    failure.
+    """
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN is not set")
+
+    async def _send():
+        async with Bot(token) as bot:
+            try:
+                await bot.send_message(chat_id=chat_id, text=text, parse_mode=ParseMode.MARKDOWN)
+            except BadRequest as exc:
+                if "parse" not in str(exc).lower():
+                    raise
+                logger.warning("Telegram rejected Markdown (%s); re-sending as plain text", exc)
+                await bot.send_message(chat_id=chat_id, text=text)
+
+    asyncio.run(_send())
+
+
 def format_overdue_line(item: dict) -> str:
     """'⚠ overdue: Mortgage $1,604.00 (due Dec 12)' for a projection overdue item."""
     amount = item['amount']
@@ -88,7 +134,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     await update.message.reply_text(
         "Budget Bot is running.\n\n"
-        "/summary — 14-day forecast with upcoming bills and safe-to-spend"
+        "/summary — 14-day forecast with upcoming bills and safe-to-spend\n"
+        "/digest — this morning's digest"
     )
 
 
@@ -107,13 +154,7 @@ async def cmd_summary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     upcoming = get_upcoming_bills(date.today(), window_days=14)
     next_paycheck_date = find_next_paycheck_date(upcoming)
 
-    if next_paycheck_date:
-        sts_label = f"Safe to spend until {_fmt_date(next_paycheck_date)}"
-        pre_pay = [dp for dp in projection.timeline if dp.date < next_paycheck_date]
-        sts_amount = pre_pay[-1].projected_balance if pre_pay else projection.starting_balance
-    else:
-        sts_label = "Safe to spend (14-day window)"
-        sts_amount = projection.safe_to_spend
+    sts_label, sts_amount = safe_to_spend_until(projection, next_paycheck_date)
 
     lines = [
         "*💰 Budget Summary*",
@@ -146,6 +187,25 @@ async def cmd_summary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
 
 
+async def cmd_digest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Reply with the morning digest to the requesting chat only (no digest_run)."""
+    if not _allowed(update):
+        return
+    from services.digest_service import build_morning_digest   # avoid import cycle
+    try:
+        text = build_morning_digest()
+    except Exception as exc:
+        logger.exception("Digest build failed")
+        await update.message.reply_text(f"Error building digest: {exc}")
+        return
+    try:
+        await update.message.reply_text(text, parse_mode=ParseMode.MARKDOWN)
+    except BadRequest as exc:
+        if "parse" not in str(exc).lower():
+            raise
+        await update.message.reply_text(text)
+
+
 # ---------------------------------------------------------------------------
 # Entry point (called from a daemon thread)
 # ---------------------------------------------------------------------------
@@ -162,6 +222,7 @@ def start_bot() -> None:
             application = ApplicationBuilder().token(token).build()
             application.add_handler(CommandHandler("start", cmd_start))
             application.add_handler(CommandHandler("summary", cmd_summary))
+            application.add_handler(CommandHandler("digest", cmd_digest))
 
             async with application:
                 await application.initialize()

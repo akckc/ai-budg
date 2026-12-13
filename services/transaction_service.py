@@ -138,7 +138,8 @@ def reclassify_all_transactions():
         conn.close()
 
 
-def get_filtered_transactions(start_date=None, end_date=None, category=None, account_id=None) -> list[dict]:
+def get_filtered_transactions(start_date=None, end_date=None, category=None, account_id=None,
+                              uncategorized=False) -> list[dict]:
     conn = get_db()
     try:
         return repo_get_transactions_filtered(
@@ -147,12 +148,14 @@ def get_filtered_transactions(start_date=None, end_date=None, category=None, acc
             end_date=end_date,
             category=category,
             account_id=account_id,
+            uncategorized=uncategorized,
         )
     finally:
         conn.close()
 
 
-def get_transactions_for_export(start_date=None, end_date=None, category=None, account_id=None) -> list[dict]:
+def get_transactions_for_export(start_date=None, end_date=None, category=None, account_id=None,
+                                uncategorized=False) -> list[dict]:
     """Return filtered transactions for CSV export.
 
     Reuses the same filtering logic as :func:`get_filtered_transactions`.
@@ -166,6 +169,7 @@ def get_transactions_for_export(start_date=None, end_date=None, category=None, a
             end_date=end_date,
             category=category,
             account_id=account_id,
+            uncategorized=uncategorized,
         )
     finally:
         conn.close()

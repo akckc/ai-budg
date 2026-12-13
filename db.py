@@ -297,6 +297,20 @@ def _ensure_sync_runs(conn):
         """)
 
 
+def _ensure_digest_runs(conn):
+    conn.execute("CREATE SEQUENCE IF NOT EXISTS digest_runs_id_seq;")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS digest_runs (
+            id BIGINT PRIMARY KEY DEFAULT nextval('digest_runs_id_seq'),
+            sent_at TIMESTAMP,
+            digest_date DATE,
+            recipients INTEGER,
+            status VARCHAR,
+            error TEXT
+        );
+        """)
+
+
 # Order matters where noted (e.g. primary account before accounts_id_seq).
 _INIT_STEPS = [
     ("Accounts table", _ensure_accounts),
@@ -319,6 +333,7 @@ _INIT_STEPS = [
     ("accounts.include_in_safe_to_spend column + one-time account 1 flag", _migrate_accounts_include_in_safe_to_spend),
     ("Account balance snapshots table", _ensure_account_balance_snapshots),
     ("Sync runs table", _ensure_sync_runs),
+    ("Digest runs table", _ensure_digest_runs),
 ]
 
 

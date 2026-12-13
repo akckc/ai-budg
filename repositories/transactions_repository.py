@@ -97,9 +97,11 @@ def get_all_transactions(conn, account_name=None, limit=None):
     return rows
 
 
-def get_transactions_filtered(conn, start_date=None, end_date=None, category=None, account_id=None):
+def get_transactions_filtered(conn, start_date=None, end_date=None, category=None, account_id=None,
+                              uncategorized=False):
     """
     Returns transactions filtered by optional date range, category, and account_id.
+    ``uncategorized=True`` keeps only rows whose category is NULL or blank.
     """
     query = """
     SELECT t.id, t.account_id, a.account_name, t.date, t.description, t.amount,
@@ -125,6 +127,9 @@ def get_transactions_filtered(conn, start_date=None, end_date=None, category=Non
     if account_id is not None:
         query += " AND t.account_id = ?"
         params.append(account_id)
+
+    if uncategorized:
+        query += " AND (t.category IS NULL OR TRIM(t.category) = '')"
 
     query += " ORDER BY t.date DESC, t.id DESC"
 

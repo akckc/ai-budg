@@ -85,9 +85,11 @@ def get_transactions(
     end_date: Optional[str] = None,
     category: Optional[str] = None,
     account_id: Optional[int] = None,
+    uncategorized: bool = False,
 ):
     """Render transactions page with inline category editing."""
-    if start_date is None and end_date is None and category is None and account_id is None:
+    if (start_date is None and end_date is None and category is None and account_id is None
+            and not uncategorized):
         transactions = get_all_transactions()
         # Convert tuples to dicts for template rendering
         tx_dicts = [
@@ -113,6 +115,7 @@ def get_transactions(
             end_date=end_date,
             category=category,
             account_id=account_id,
+            uncategorized=uncategorized,
         )
 
     return templates.TemplateResponse(
@@ -131,6 +134,7 @@ def export_transactions(
     end_date: Optional[str] = None,
     category: Optional[str] = None,
     account_id: Optional[int] = None,
+    uncategorized: bool = False,
 ):
     """Stream a CSV download of transactions, optionally filtered.
 
@@ -141,6 +145,7 @@ def export_transactions(
         end_date=end_date,
         category=category,
         account_id=account_id,
+        uncategorized=uncategorized,
     )
 
     output = io.StringIO()

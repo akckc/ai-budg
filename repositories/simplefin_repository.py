@@ -134,6 +134,18 @@ def get_last_successful_sync(conn, source=None):
     return _row_to_dict(_SYNC_RUN_KEYS, row)
 
 
+def get_latest_sync_run(conn, source=None):
+    """Most recent sync_runs row of any status (optionally for one source)."""
+    sql = f"SELECT {', '.join(_SYNC_RUN_KEYS)} FROM sync_runs"
+    params = ()
+    if source is not None:
+        sql += " WHERE source = ?"
+        params = (source,)
+    sql += " ORDER BY finished_at DESC NULLS LAST, id DESC LIMIT 1"
+    row = conn.execute(sql, params).fetchone()
+    return _row_to_dict(_SYNC_RUN_KEYS, row)
+
+
 def get_max_transaction_date_by_account(conn):
     """Return {account_id: max(date)} over the ledger."""
     rows = conn.execute(

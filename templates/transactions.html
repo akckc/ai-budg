@@ -289,7 +289,7 @@
                     <select 
                         class="category-select" 
                         data-transaction-id="{{ tx.id }}"
-                        data-original-category="{{ tx.category }}">
+                        data-original-category="{{ tx.category or '' }}">
                         <option value="">— Uncategorized —</option>
                         {% for cat in allowed_categories %}
                         <option value="{{ cat }}" {{ 'selected' if tx.category == cat else '' }}>
@@ -311,7 +311,7 @@
 <div class="status-message" id="statusMessage"></div>
 
 <script>
-    // Carry the current page filters (start_date/end_date/category/account_id)
+    // Carry the current page filters (start_date/end_date/category/account_id/uncategorized)
     // through to the CSV export link so the download matches what's on screen.
     (function syncExportLink() {
         const exportBtn = document.getElementById('export-btn');

@@ -4,6 +4,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from routes.dashboard import templates
 from routes.jobs_auth import require_jobs_token
 from services.balance_service import get_starting_balance
+from services.digest_service import send_morning_digest
 from services.simplefin_mapping_service import get_mapping_page, save_mapping
 from services.simplefin_sync_service import run_sync
 
@@ -16,6 +17,11 @@ jobs_router = APIRouter(prefix="/jobs", dependencies=[Depends(require_jobs_token
 @jobs_router.post("/simplefin-sync")
 def simplefin_sync_job():
     return JSONResponse(run_sync())
+
+
+@jobs_router.post("/morning-digest")
+def morning_digest_job(force: bool = False):
+    return JSONResponse(send_morning_digest(force=force))
 
 
 @router.get("/sync/simplefin/accounts", response_class=HTMLResponse)
