@@ -5,6 +5,7 @@ The access URL (SIMPLEFIN_ACCESS_URL) embeds credentials as
 auth. The URL and credentials are never logged or included in exceptions.
 """
 import os
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -20,7 +21,13 @@ from models.simplefin_dto import (
 )
 
 ENV_VAR = "SIMPLEFIN_ACCESS_URL"
-TIMEOUT_SECONDS = 30
+# The first request of the day can take well over 30 s while SimpleFIN Bridge refreshes
+# data from the banks (6:30 sync timed out at 30 s on 2026-12-14 and -15; daytime runs take ~2 s).
+TIMEOUT_SECONDS = 120
+# A timeout or connection error is retried this many times, after RETRY_DELAY_SECONDS.
+# By then the Bridge has usually finished its refresh and answers quickly.
+RETRIES = 1
+RETRY_DELAY_SECONDS = 60
 _ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 
@@ -155,11 +162,22 @@ def fetch_accounts(start_date: date, end_date: date, include_pending: bool = Fal
     if balances_only:
         params["balances-only"] = 1
 
-    try:
-        resp = requests.get(f"{base}/accounts", params=params, auth=auth, timeout=TIMEOUT_SECONDS)
-    except requests.RequestException as e:
-        # Exception text from requests/urllib3 can include the URL: drop it.
-        raise SimpleFINRequestError(f"SimpleFIN request failed ({type(e).__name__}).") from None
+    attempt = 0
+    while True:
+        try:
+            resp = requests.get(f"{base}/accounts", params=params, auth=auth, timeout=TIMEOUT_SECONDS)
+            break
+        except (requests.Timeout, requests.ConnectionError) as e:
+            if attempt < RETRIES:
+                attempt += 1
+                time.sleep(RETRY_DELAY_SECONDS)
+                continue
+            # Exception text from requests/urllib3 can include the URL: drop it.
+            raise SimpleFINRequestError(
+                f"SimpleFIN request failed ({type(e).__name__}, after {attempt + 1} attempts)."
+            ) from None
+        except requests.RequestException as e:
+            raise SimpleFINRequestError(f"SimpleFIN request failed ({type(e).__name__}).") from None
 
     if resp.status_code == 403:
         raise SimpleFINRequestError(
