@@ -104,6 +104,8 @@ class FetchAccountsTests(unittest.TestCase):
         for p in (mock.patch.object(sfc, "_ENV_FILE", Path("/nonexistent/.env")),
                   mock.patch.dict(os.environ, {"SIMPLEFIN_ACCESS_URL": FAKE_URL})):
             p.start(); self.addCleanup(p.stop)
+        sleeper = mock.patch.object(sfc.time, "sleep")
+        self.sleep = sleeper.start(); self.addCleanup(sleeper.stop)
 
     def _resp(self, status=200, payload=None):
         r = mock.Mock(status_code=status)
@@ -116,7 +118,7 @@ class FetchAccountsTests(unittest.TestCase):
         args, kwargs = get.call_args
         self.assertEqual(args[0], "https://bridge.example/simplefin/accounts")
         self.assertEqual(kwargs["auth"], ("user123", "s3cr@t"))
-        self.assertEqual(kwargs["timeout"], 30)
+        self.assertEqual(kwargs["timeout"], sfc.TIMEOUT_SECONDS)
         # start inclusive at midnight UTC; end-date exclusive = day after end_date
         self.assertEqual(kwargs["params"], {"start-date": 1796083200, "end-date": 1796342400})
         self.assertEqual(len(result.accounts), 2)
@@ -136,6 +138,28 @@ class FetchAccountsTests(unittest.TestCase):
             self.assertNotIn(secret, msg)
         self.assertIsNone(cm.exception.__cause__)
         self.assertTrue(cm.exception.__suppress_context__)
+
+    def test_timeout_retried_once_then_succeeds(self):
+        with mock.patch.object(sfc.requests, "get",
+                               side_effect=[requests.ReadTimeout("slow"), self._resp()]) as get:
+            result = sfc.fetch_accounts(date(2026, 12, 1), date(2026, 12, 3))
+        self.assertEqual(get.call_count, 2)
+        self.sleep.assert_called_once_with(sfc.RETRY_DELAY_SECONDS)
+        self.assertEqual(len(result.accounts), 2)
+
+    def test_timeout_twice_gives_up(self):
+        with mock.patch.object(sfc.requests, "get", side_effect=requests.ReadTimeout("slow")) as get:
+            with self.assertRaises(sfc.SimpleFINRequestError) as cm:
+                sfc.fetch_accounts(date(2026, 12, 1), date(2026, 12, 3))
+        self.assertEqual(get.call_count, 1 + sfc.RETRIES)
+        self.assertIn("ReadTimeout", str(cm.exception))
+
+    def test_http_error_not_retried(self):
+        with mock.patch.object(sfc.requests, "get", return_value=self._resp(status=500)) as get:
+            with self.assertRaises(sfc.SimpleFINRequestError):
+                sfc.fetch_accounts(date(2026, 12, 1), date(2026, 12, 3))
+        self.assertEqual(get.call_count, 1)
+        self.sleep.assert_not_called()
 
     def test_http_errors(self):
         for status, fragment in ((403, "403"), (402, "402"), (500, "HTTP 500")):
