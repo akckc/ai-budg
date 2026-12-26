@@ -3,13 +3,15 @@ from db import get_db
 
 def get_all_category_rules(conn=None):
     """
-    Return all category rules sorted by id (priority).
+    Return all category rules in priority order: rules with an amount bound
+    first, then rules without one, each group by id. A narrow rule (CASEYS,
+    40-60) therefore wins over an older catch-all for the same merchant.
 
     Args:
         conn: Optional database connection. If not provided, opens a new one.
 
     Returns:
-        List of rule dicts with 'id', 'pattern', and 'category' keys.
+        List of rule dicts with 'id', 'pattern', 'category', 'min_amount' and 'max_amount' keys.
 
     Repository-level function: no rule evaluation logic.
     """
@@ -20,16 +22,18 @@ def get_all_category_rules(conn=None):
 
     try:
         rows = conn.execute("""
-            SELECT id, pattern, category
+            SELECT id, pattern, category, min_amount, max_amount
             FROM category_rules
-            ORDER BY id
+            ORDER BY (min_amount IS NULL AND max_amount IS NULL), id
         """).fetchall()
 
         rules = [
             {
                 "id": r[0],
                 "pattern": r[1],
-                "category": r[2]
+                "category": r[2],
+                "min_amount": r[3],
+                "max_amount": r[4],
             }
             for r in rows
         ]
@@ -52,7 +56,7 @@ def get_rule_by_id(conn, rule_id):
         Rule dict or None if not found.
     """
     row = conn.execute(
-        "SELECT id, pattern, category FROM category_rules WHERE id = ?",
+        "SELECT id, pattern, category, min_amount, max_amount FROM category_rules WHERE id = ?",
         (rule_id,)
     ).fetchone()
 
@@ -60,12 +64,14 @@ def get_rule_by_id(conn, rule_id):
         return {
             "id": row[0],
             "pattern": row[1],
-            "category": row[2]
+            "category": row[2],
+            "min_amount": row[3],
+            "max_amount": row[4],
         }
     return None
 
 
-def add_category_rule(conn, pattern, category):
+def add_category_rule(conn, pattern, category, min_amount=None, max_amount=None):
     """
     Insert a new category rule.
 
@@ -73,10 +79,11 @@ def add_category_rule(conn, pattern, category):
         conn: Database connection.
         pattern: Pattern string to match.
         category: Category to assign on match.
+        min_amount, max_amount: Optional dollar bounds (positive, inclusive).
     """
     conn.execute(
-        "INSERT INTO category_rules (pattern, category) VALUES (?, ?)",
-        (pattern, category)
+        "INSERT INTO category_rules (pattern, category, min_amount, max_amount) VALUES (?, ?, ?, ?)",
+        (pattern, category, min_amount, max_amount)
     )
 
 
