@@ -56,7 +56,7 @@ def add_transaction(*, date, description, amount,
         # If no category provided, try to apply rules
         if category is None:
             rules = get_all_category_rules(conn)
-            category = evaluate_category(description, rules)
+            category = evaluate_category(description, rules, amount)
 
         return repo_insert_transaction(
             conn,
@@ -78,9 +78,9 @@ def add_transaction(*, date, description, amount,
 
 
 def apply_category_rules_to_transaction(transaction_id):
-    """Fetch a transaction, evaluate rules against description, update category.
+    """Fetch a transaction, evaluate rules against description and amount, update category.
 
-    Pure function of transaction.description + sorted rules.
+    Pure function of transaction description, amount and sorted rules.
     Applies deterministically; no impact to balance, amount, or date.
     """
     conn = get_db()
@@ -95,7 +95,7 @@ def apply_category_rules_to_transaction(transaction_id):
 
         # Fetch rules and evaluate
         rules = get_all_category_rules(conn)
-        matched_category = evaluate_category(description, rules)
+        matched_category = evaluate_category(description, rules, tx[4])  # tx[4] = amount
 
         # Update if match found
         if matched_category:
@@ -126,7 +126,7 @@ def reclassify_all_transactions():
             description = tx[3]
 
             # Deterministically evaluate
-            matched_category = evaluate_category(description, rules)
+            matched_category = evaluate_category(description, rules, tx[4])  # tx[4] = amount
 
             # Update if match found
             if matched_category:
