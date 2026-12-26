@@ -3,13 +3,15 @@ from db import get_db
 
 def get_all_category_rules(conn=None):
     """
-    Return all category rules sorted by id (priority).
+    Return all category rules in priority order: rules with an amount limit
+    first, then rules without one, each group by id. This lets a specific rule
+    (CASEYS, 40-60) win over an older catch-all for the same merchant.
 
     Args:
         conn: Optional database connection. If not provided, opens a new one.
 
     Returns:
-        List of rule dicts with 'id', 'pattern', and 'category' keys.
+        List of rule dicts with 'id', 'pattern', 'category', 'min_amount', and 'max_amount' keys.
 
     Repository-level function: no rule evaluation logic.
     """
@@ -20,16 +22,18 @@ def get_all_category_rules(conn=None):
 
     try:
         rows = conn.execute("""
-            SELECT id, pattern, category
+            SELECT id, pattern, category, min_amount, max_amount
             FROM category_rules
-            ORDER BY id
+            ORDER BY (min_amount IS NULL AND max_amount IS NULL), id
         """).fetchall()
 
         rules = [
             {
                 "id": r[0],
                 "pattern": r[1],
-                "category": r[2]
+                "category": r[2],
+                "min_amount": r[3],
+                "max_amount": r[4]
             }
             for r in rows
         ]
