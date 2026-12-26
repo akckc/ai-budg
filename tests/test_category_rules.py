@@ -62,8 +62,9 @@ class RuleAmountDbTests(unittest.TestCase):
     def add_rules(self):
         conn = duckdb.connect(self.path)
         try:
-            add_category_rule(conn, "CASEYS", "Gas", 40, 60)
+            # Catch-all first (lower id), as in real use.
             add_category_rule(conn, "CASEYS", "Restaurant")
+            add_category_rule(conn, "CASEYS", "Gas", 40, 60)
         finally:
             conn.close()
 
@@ -78,7 +79,7 @@ class RuleAmountDbTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_repository_returns_bounds(self):
+    def test_repository_returns_bounded_rules_first(self):
         self.add_rules()
         conn = duckdb.connect(self.path)
         try:

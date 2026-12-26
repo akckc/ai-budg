@@ -3,7 +3,9 @@ from db import get_db
 
 def get_all_category_rules(conn=None):
     """
-    Return all category rules sorted by id (priority).
+    Return all category rules in priority order: rules with an amount bound
+    first, then rules without one, each group by id. A narrow rule (CASEYS,
+    40-60) therefore wins over an older catch-all for the same merchant.
 
     Args:
         conn: Optional database connection. If not provided, opens a new one.
@@ -22,7 +24,7 @@ def get_all_category_rules(conn=None):
         rows = conn.execute("""
             SELECT id, pattern, category, min_amount, max_amount
             FROM category_rules
-            ORDER BY id
+            ORDER BY (min_amount IS NULL AND max_amount IS NULL), id
         """).fetchall()
 
         rules = [
